@@ -6,7 +6,7 @@
 
 Report weak, slow or failing WiFi spots in under a minute, and see where campus coverage is worst on a live heat map.
 
-**HTML5 · CSS3 · Vanilla JavaScript · No frameworks · No backend**
+**HTML5 · CSS3 · Vanilla JavaScript · PHP · PDO + SQLite · JSON / Fetch**
 
 [Live demo](#-run-it) · [Features](#-features) · [Design note](#-design-note) · [Wireframe](#-wireframe) · [Walkthrough](#-walkthrough-script)
 
@@ -22,8 +22,9 @@ Report weak, slow or failing WiFi spots in under a minute, and see where campus 
 |---|---|
 | **Course** | CS-344 Web Engineering, SEECS, NUST |
 | **Author** | `<Your name>` · `<Registration no.>` |
-| **Type** | Responsive single-page app (client only) |
-| **Data** | 10 student-created sample records, saved in `localStorage` |
+| **Assigned idea / rule** | `<idea # and extra rule from the instructor>` |
+| **Type** | Responsive single-page app + PHP JSON API (Assignment 2) |
+| **Data** | 10 student-created sample records, seeded into SQLite |
 
 ### 👤 User and problem
 
@@ -208,26 +209,52 @@ MOBILE                 TABLET                          DESKTOP
 
 ---
 
+## 🆕 Assignment 2: persistence and server
+
+Same problem, records and look as Assignment 1. Reports now live in a SQLite database behind a PHP JSON API instead of `localStorage`.
+
+![Server version](docs/screenshots/server-desktop.png)
+
+| Requirement | Where |
+|---|---|
+| PDO + SQLite, schema and seed | `schema.sql`, `api/bootstrap.php` (`db()`, `seed()`), `api/seed.php` |
+| CRUD | `api/reports.php`: `GET` list, `POST` create, `PUT` update, `PATCH` resolve/reopen, `DELETE`, `POST ?action=confirm` |
+| Prepared statements | Every query that touches user input uses `prepare()` with bound parameters |
+| Fetch + async/await + states | `api()` and `loadReports()` in `js/app.js`: **loading**, **success** (messages), **empty**, **error** (with *Try again*), no page reloads |
+| Server validation | `validate_report()` repeats every Assignment 1 rule (types, ranges, 30-day window, no-signal = 0 Mbps, NUST email, duplicate check) |
+| Output encoding | Cards are built with `textContent` only; the API sends `JSON_HEX_TAG`/`JSON_HEX_AMP`, `X-Content-Type-Options: nosniff` |
+| Session ownership | Each browser session gets a random owner id. Only the creator can edit, resolve or delete a report (403 otherwise). Seeded rows have no owner. Other users' emails are never sent to the browser |
+| CSRF | Token stored in the session, returned by `GET`, required in the `X-CSRF-Token` header on every `POST/PUT/PATCH/DELETE` |
+| Browser storage | `localStorage` keeps only the preferred sort order (`signalmap.prefs.v1`) |
+
+Small rule changes from Assignment 1: "Me too" is limited to once per session per report and not on your own report; "Restore sample data" / "Delete all" were removed (use `php api/seed.php --reset`).
+
+### Tests
+
+```bash
+php tests/run_tests.php
+```
+
+Starts a temporary server and database and runs 17 checks, including: invalid input (422), missing input, missing CSRF (403), successful create and update, SQL-injection text, HTML escaping, another user editing/deleting (403), duplicates (409), confirm-once, invalid status, delete twice (404). Last run: **17 passed, 0 failed**.
+
+---
+
 ## 🚀 Run it
 
-No build step and no dependencies.
+Requires PHP 8.x with `pdo_sqlite` (built for PHP 8.5, works on 8.3+). No Composer, no build step.
 
 ```bash
 git clone https://github.com/<your-username>/wifi-coverage-mapper.git
 cd wifi-coverage-mapper
-```
-
-Then either open `index.html` directly in a browser, or serve the folder:
-
-```bash
-python -m http.server 8000
+php api/seed.php                 # optional: the database is also created and seeded on first request
+php -S localhost:8000 router.php
 # visit http://localhost:8000
 ```
 
-**GitHub Pages:** Settings → Pages → Deploy from branch → `main` / root.
-Live URL: `https://<your-username>.github.io/wifi-coverage-mapper/`
+`router.php` keeps `data/`, `schema.sql` and the tests from being downloaded. On Apache, `data/.htaccess` does the same. The database file `data/signalmap.sqlite` is git-ignored.
+To reset the data: `php api/seed.php --reset`.
 
-> To reset to the sample data at any time, use **Restore sample data** in the filter panel.
+> Opening `index.html` directly no longer works: the page needs the PHP server for its API.
 
 ---
 
@@ -236,11 +263,19 @@ Live URL: `https://<your-username>.github.io/wifi-coverage-mapper/`
 ```
 wifi-coverage-mapper/
 ├── index.html              Page structure, forms, card template
+├── router.php              Dev-server router (blocks data/, schema)
+├── schema.sql              SQLite schema
+├── api/
+│   ├── bootstrap.php       PDO, seed, session, validation
+│   ├── reports.php         JSON endpoint (CRUD, CSRF, ownership)
+│   └── seed.php            CLI seed / reset
+├── data/                   SQLite file lives here (git-ignored)
+├── tests/run_tests.php     API test script
 ├── css/
 │   └── styles.css          Variables, layout, components, breakpoints
 ├── js/
-│   ├── data.js             Buildings, issue types, 10 sample records
-│   └── app.js              State, scoring, validation, rendering, events
+│   ├── data.js             Buildings, issue types, devices
+│   └── app.js              State, Fetch API calls, scoring, validation, rendering, events
 ├── docs/
 │   ├── wireframe.svg       Mobile / tablet / desktop wireframe
 │   └── screenshots/        README images
@@ -296,18 +331,3 @@ A suggested 3–4 minute demo:
 
 ---
 
-## 🙏 Attribution
-
-- All 10 sample records are fictional and were written for this project. Building names refer to the NUST H-12 campus layout only loosely.
-- No third-party code, libraries, templates, fonts or icons. Fonts use the system font stack, and the signal-bar icons are pure CSS.
-- References: [MDN Web Docs](https://developer.mozilla.org/) for constraint validation, `:has()`, `:user-invalid` and `<template>`.
-- AI assistance: `<state honestly what tools you used and for what, per the course policy>`
-
----
-
-## 🔮 Future work
-
-- Node/Express or Firebase backend with a shared reports database
-- Floor-plan view per building with pin-drop locations
-- Export filtered reports as CSV for IT
-- Time-of-day chart to show when each zone is worst
