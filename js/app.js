@@ -1,4 +1,5 @@
-const STORAGE_KEY = "signalmap.reports.v1";
+const API_URL = "api/reports.php";
+const PREFS_KEY = "signalmap.prefs.v1"; // non-sensitive preference only: sort order
 const HOUR = 60 * 60 * 1000;
 const DUPLICATE_WINDOW_HOURS = 48;
 const MAX_REPORT_AGE_DAYS = 30;
@@ -16,7 +17,10 @@ const state = {
   reports: [],
   filters: { ...DEFAULT_FILTERS },
   duplicate: null,
-  storageAvailable: true
+  loading: true,
+  error: "",
+  csrf: "",
+  editingId: null
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -52,54 +56,90 @@ const els = {
   emptyTitle: $("#empty-title"),
   emptyText: $("#empty-text"),
   emptyAction: $("#empty-action"),
-  resetData: $("#reset-data"),
-  clearData: $("#clear-data"),
+  listMessage: $("#list-message"),
+  submit: $('#report-form button[type="submit"]'),
   template: $("#issue-template")
 };
 
-function seedReports() {
-  const now = Date.now();
-  return SAMPLE_REPORTS.map(({ hoursAgo, ...report }) => ({
-    ...report,
-    observedAt: new Date(now - hoursAgo * HOUR).toISOString()
-  }));
-}
-
-function isValidReport(report) {
-  return (
-    report &&
-    typeof report.id === "string" &&
-    BUILDINGS.some((b) => b.id === report.building) &&
-    report.type in ISSUE_TYPES &&
-    Number.isFinite(report.speed) &&
-    !Number.isNaN(Date.parse(report.observedAt))
-  );
-}
-
-function loadReports() {
+function loadPrefs() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return seedReports();
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter(isValidReport) : seedReports();
+    const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+    if (prefs.sort in SORTERS) state.filters.sort = prefs.sort;
   } catch {
-    state.storageAvailable = false;
-    return seedReports();
+    /* storage blocked or corrupt: ignore, defaults are fine */
   }
 }
 
-function saveReports() {
+function savePrefs() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.reports));
-    state.storageAvailable = true;
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ sort: state.filters.sort }));
   } catch {
-    state.storageAvailable = false;
+    /* ignore */
   }
 }
 
-function createId() {
-  if (window.crypto && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+/** Fetch wrapper: JSON in/out, CSRF header on changes, errors carry the server message. */
+async function api(method, { id, action, body } = {}) {
+  const params = new URLSearchParams();
+  if (id !== undefined) params.set("id", id);
+  if (action) params.set("action", action);
+  const headers = { Accept: "application/json" };
+  if (method !== "GET") {
+    headers["Content-Type"] = "application/json";
+    headers["X-CSRF-Token"] = state.csrf;
+  }
+  let response;
+  try {
+    response = await fetch(`${API_URL}?${params}`, {
+      method,
+      headers,
+      credentials: "same-origin",
+      body: body ? JSON.stringify(body) : undefined
+    });
+  } catch {
+    throw new Error("Could not reach the server. Check your connection and try again.");
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    /* non-JSON error page */
+  }
+  if (!response.ok) {
+    const error = new Error((data && data.error) || `Request failed (${response.status}).`);
+    error.status = response.status;
+    error.data = data || {};
+    throw error;
+  }
+  return data;
+}
+
+function describeError(error) {
+  const fields = error.data && error.data.fields;
+  return fields ? `${error.message} ${Object.values(fields).join(" ")}` : error.message;
+}
+
+async function loadReports({ silent = false } = {}) {
+  if (!silent) {
+    state.loading = true;
+    state.error = "";
+    renderAll();
+  }
+  try {
+    const data = await api("GET");
+    state.reports = data.reports;
+    state.csrf = data.csrf;
+    state.error = "";
+  } catch (error) {
+    state.error = error.message;
+  }
+  state.loading = false;
+  renderAll();
+}
+
+function setListMessage(text, tone = "info") {
+  els.listMessage.textContent = text;
+  els.listMessage.dataset.tone = tone;
 }
 
 function buildingName(id) {
@@ -216,6 +256,7 @@ function findDuplicate(building, floor, spot) {
     state.reports.find(
       (r) =>
         r.status === "open" &&
+        r.id !== state.editingId &&
         r.building === building &&
         r.floor === floor &&
         normaliseSpot(r.spot) === key &&
@@ -258,7 +299,6 @@ function updatePreview() {
 function readForm() {
   const data = new FormData(els.form);
   return {
-    id: createId(),
     building: data.get("building"),
     floor: Number(data.get("floor")),
     spot: String(data.get("spot")).trim().replace(/\s+/g, " "),
@@ -268,13 +308,11 @@ function readForm() {
     observedAt: new Date(String(data.get("observed"))).toISOString(),
     device: data.get("device"),
     note: String(data.get("note")).trim(),
-    reporter: String(data.get("reporter")).trim().toLowerCase(),
-    status: "open",
-    confirms: 0
+    reporter: String(data.get("reporter")).trim().toLowerCase()
   };
 }
 
-function handleSubmit(event) {
+async function handleSubmit(event) {
   event.preventDefault();
   applyCustomRules();
   if (!els.form.reportValidity()) {
@@ -288,35 +326,72 @@ function handleSubmit(event) {
     return;
   }
   const report = readForm();
-  state.reports.unshift(report);
-  saveReports();
-  els.form.reset();
-  const level = severityLevel(calculateSeverity(report));
-  setFormMessage(
-    `Thanks! Report for ${report.spot} (${buildingName(report.building)}) added with ${level.label.toLowerCase()} severity.` +
-      (state.storageAvailable ? "" : " Storage is blocked, so it will disappear when you close the page."),
-    "success"
-  );
-  renderAll();
+  const editing = state.editingId;
+  els.submit.disabled = true;
+  setFormMessage("Saving…");
+  try {
+    if (editing) await api("PUT", { id: editing, body: report });
+    else await api("POST", { body: report });
+    els.form.reset();
+    const level = severityLevel(calculateSeverity(report));
+    setFormMessage(
+      editing
+        ? `Saved changes to ${report.spot} (${buildingName(report.building)}).`
+        : `Thanks! Report for ${report.spot} (${buildingName(report.building)}) added with ${level.label.toLowerCase()} severity.`,
+      "success"
+    );
+    await loadReports({ silent: true });
+  } catch (error) {
+    setFormMessage(describeError(error), "error");
+    if (error.status === 409) await loadReports({ silent: true });
+  } finally {
+    els.submit.disabled = false;
+  }
 }
 
-function confirmReport(id) {
-  const report = state.reports.find((r) => r.id === id);
-  if (!report || report.status !== "open") return null;
-  report.confirms += 1;
-  saveReports();
-  return report;
+async function confirmReport(id) {
+  await api("POST", { id, action: "confirm" });
+  await loadReports({ silent: true });
 }
 
-function handleConfirmDuplicate() {
+async function handleConfirmDuplicate() {
   if (!state.duplicate) return;
-  const report = confirmReport(state.duplicate.id);
-  els.form.reset();
-  if (report) setFormMessage(`Added your confirmation to “${report.spot}”. It now has ${report.confirms + 1} reports.`, "success");
-  renderAll();
+  const spot = state.duplicate.spot;
+  try {
+    await confirmReport(state.duplicate.id);
+    els.form.reset();
+    setFormMessage(`Added your confirmation to “${spot}”.`, "success");
+  } catch (error) {
+    setFormMessage(describeError(error), "error");
+  }
+}
+
+function startEdit(report) {
+  state.editingId = report.id;
+  els.building.value = report.building;
+  els.floor.value = report.floor;
+  els.spot.value = report.spot;
+  const radio = els.form.querySelector(`input[name="type"][value="${report.type}"]`);
+  if (radio) radio.checked = true;
+  els.bars.value = report.bars;
+  els.speed.value = report.speed;
+  els.observed.removeAttribute("min");
+  els.observed.value = toLocalInputValue(new Date(report.observedAt));
+  $("#device").value = report.device;
+  els.note.value = report.note;
+  $("#reporter").value = report.reporter || "";
+  els.submit.textContent = "Save changes";
+  applyCustomRules();
+  updatePreview();
+  updateDuplicateAlert();
+  setFormMessage(`Editing “${report.spot}”. Use “Clear form” to cancel.`);
+  els.form.scrollIntoView({ behavior: "smooth" });
+  els.spot.focus();
 }
 
 function handleFormReset() {
+  state.editingId = null;
+  els.submit.textContent = "Submit report";
   setTimeout(() => {
     els.observed.value = "";
     prepareDateField();
@@ -497,24 +572,37 @@ function buildCard(report) {
 
   const confirmBtn = node.querySelector('[data-action="confirm"]');
   confirmBtn.textContent = "Me too";
-  confirmBtn.disabled = resolved;
+  confirmBtn.disabled = resolved || report.mine;
   confirmBtn.setAttribute("aria-label", `I have this problem too at ${report.spot}`);
 
   const toggleBtn = node.querySelector('[data-action="toggle"]');
   toggleBtn.textContent = resolved ? "Reopen" : "Mark resolved";
   toggleBtn.setAttribute("aria-label", `${resolved ? "Reopen" : "Mark resolved"}: ${report.spot}`);
+  toggleBtn.hidden = !report.mine;
+  node.querySelector('[data-action="edit"]').hidden = !report.mine;
+  node.querySelector('[data-action="delete"]').hidden = !report.mine;
 
   return node;
 }
 
 function renderEmptyState(visibleCount) {
-  els.empty.hidden = visibleCount > 0;
-  if (visibleCount > 0) return;
-  if (state.reports.length === 0) {
+  const show = state.loading || Boolean(state.error) || visibleCount === 0;
+  els.empty.hidden = !show;
+  if (!show) return;
+  els.emptyAction.hidden = false;
+  if (state.loading) {
+    els.emptyTitle.textContent = "Loading reports…";
+    els.emptyText.textContent = "Fetching the latest reports from the server.";
+    els.emptyAction.hidden = true;
+  } else if (state.error) {
+    els.emptyTitle.textContent = "Couldn't load reports";
+    els.emptyText.textContent = state.error;
+    els.emptyAction.textContent = "Try again";
+    els.emptyAction.dataset.action = "retry";
+  } else if (state.reports.length === 0) {
     els.emptyTitle.textContent = "No reports yet";
-    els.emptyText.textContent = "There are no WiFi reports at all. File the first one or bring back the sample data.";
-    els.emptyAction.textContent = "Restore sample data";
-    els.emptyAction.dataset.action = "restore";
+    els.emptyText.textContent = "There are no WiFi reports yet. File the first one with the form above.";
+    els.emptyAction.hidden = true;
   } else {
     els.emptyTitle.textContent = "No matching reports";
     els.emptyText.textContent = state.filters.query
@@ -526,9 +614,13 @@ function renderEmptyState(visibleCount) {
 }
 
 function renderList() {
-  const visible = getVisibleReports();
+  const visible = state.loading || state.error ? [] : getVisibleReports();
   els.list.replaceChildren(...visible.map(buildCard));
-  els.resultCount.textContent = `Showing ${visible.length} of ${state.reports.length} ${state.reports.length === 1 ? "report" : "reports"}`;
+  els.resultCount.textContent = state.loading
+    ? "Loading…"
+    : state.error
+      ? ""
+      : `Showing ${visible.length} of ${state.reports.length} ${state.reports.length === 1 ? "report" : "reports"}`;
   renderEmptyState(visible.length);
 }
 
@@ -545,13 +637,6 @@ function clearFilters() {
   renderList();
 }
 
-function restoreSamples() {
-  state.reports = seedReports();
-  saveReports();
-  clearFilters();
-  renderAll();
-}
-
 function handleMapClick(event) {
   const tile = event.target.closest(".map-tile");
   if (!tile) return;
@@ -564,40 +649,33 @@ function handleMapClick(event) {
   if (refocus) refocus.focus();
 }
 
-function handleListClick(event) {
+async function handleListClick(event) {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
-  const id = button.closest(".issue").dataset.id;
+  const id = Number(button.closest(".issue").dataset.id);
   const report = state.reports.find((r) => r.id === id);
   if (!report) return;
+  const action = button.dataset.action;
 
-  if (button.dataset.action === "confirm") {
-    confirmReport(id);
-  } else if (button.dataset.action === "toggle") {
-    report.status = report.status === "open" ? "resolved" : "open";
-    saveReports();
-  }
-  renderAll();
-  const again = els.list.querySelector(`[data-id="${CSS.escape(id)}"] [data-action="${button.dataset.action}"]`);
-  if (again && !again.disabled) again.focus();
-}
-
-function armButton(button, action) {
-  if (button.dataset.armed === "true") {
-    clearTimeout(Number(button.dataset.timer));
-    button.dataset.armed = "false";
-    button.textContent = button.dataset.label;
-    action();
+  if (action === "edit") {
+    startEdit(report);
     return;
   }
-  button.dataset.label = button.textContent;
-  button.dataset.armed = "true";
-  button.textContent = "Click again to confirm";
-  const timer = setTimeout(() => {
-    button.dataset.armed = "false";
-    button.textContent = button.dataset.label;
-  }, 4000);
-  button.dataset.timer = String(timer);
+  if (action === "delete" && !window.confirm(`Delete the report for “${report.spot}”?`)) return;
+
+  button.disabled = true;
+  setListMessage("Saving…");
+  try {
+    if (action === "confirm") await api("POST", { id, action: "confirm" });
+    else if (action === "toggle") await api("PATCH", { id, body: { status: report.status === "open" ? "resolved" : "open" } });
+    else if (action === "delete") await api("DELETE", { id });
+    setListMessage(action === "delete" ? "Report deleted." : "Saved.", "success");
+  } catch (error) {
+    setListMessage(describeError(error), "error");
+  }
+  await loadReports({ silent: true });
+  const again = els.list.querySelector(`[data-id="${id}"] [data-action="${action}"]`);
+  if (again && !again.disabled && !again.hidden) again.focus();
 }
 
 function bindEvents() {
@@ -609,6 +687,7 @@ function bindEvents() {
 
   els.filterForm.addEventListener("input", () => {
     readFilters();
+    savePrefs();
     renderMap();
     renderList();
   });
@@ -621,31 +700,20 @@ function bindEvents() {
   els.map.addEventListener("click", handleMapClick);
   els.list.addEventListener("click", handleListClick);
 
-  els.resetData.addEventListener("click", () => armButton(els.resetData, restoreSamples));
-  els.clearData.addEventListener("click", () =>
-    armButton(els.clearData, () => {
-      state.reports = [];
-      saveReports();
-      renderAll();
-    })
-  );
   els.emptyAction.addEventListener("click", () => {
-    if (els.emptyAction.dataset.action === "restore") restoreSamples();
+    if (els.emptyAction.dataset.action === "retry") loadReports();
     else clearFilters();
   });
 }
 
 function init() {
-  state.reports = loadReports();
+  loadPrefs();
   populateOptions();
   prepareDateField();
   writeFilters();
   updatePreview();
   bindEvents();
-  renderAll();
-  if (!state.storageAvailable) {
-    setFormMessage("Your browser is blocking storage, so new reports last only until you close this page.", "error");
-  }
+  loadReports();
 }
 
 init();

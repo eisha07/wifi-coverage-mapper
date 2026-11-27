@@ -227,14 +227,11 @@
             <div class="filter-actions">
               <button type="reset" class="btn btn-ghost btn-small">Clear filters</button>
             </div>
-            <div class="data-actions">
-              <button type="button" class="btn btn-ghost btn-small" id="reset-data">Restore sample data</button>
-              <button type="button" class="btn btn-danger btn-small" id="clear-data">Delete all reports</button>
-            </div>
           </form>
 
           <div class="results">
             <p class="result-count" id="result-count" aria-live="polite"></p>
+            <p class="form-message" id="list-message" role="status" aria-live="polite"></p>
             <ul class="issue-list" id="issue-list"></ul>
             <div class="empty-state card" id="empty-state" hidden>
               <h3 id="empty-title">Nothing to show</h3>
@@ -259,16 +256,16 @@
             <li>Form validation and the duplicate check</li>
             <li>Severity scoring and live preview</li>
             <li>Filtering, search, sorting and the heat map</li>
-            <li>Saving reports with <code>localStorage</code></li>
+            <li>Fetch calls and loading / error states</li>
           </ul>
         </article>
         <article class="card">
-          <h3>Would move to a server later</h3>
+          <h3>Runs on the PHP server</h3>
           <ul>
-            <li>Shared database of reports for everyone</li>
-            <li>Sign-in with university accounts</li>
-            <li>IT-only permission to resolve issues</li>
-            <li>Email alerts when a zone turns critical</li>
+            <li>Shared SQLite database (PDO, prepared statements)</li>
+            <li>Server-side validation and duplicate check</li>
+            <li>Session ownership: only you edit or delete your reports</li>
+            <li>CSRF token on every change</li>
           </ul>
         </article>
       </div>
@@ -277,7 +274,7 @@
 
   <footer class="site-footer">
     <div class="container">
-      <p>SignalMap · CS-344 Web Engineering project · Built with HTML, CSS and vanilla JavaScript. Sample data is fictional.</p>
+      <p>SignalMap · CS-344 Web Engineering project · Built with HTML, CSS, vanilla JavaScript and PHP + SQLite. Sample data is fictional.</p>
     </div>
   </footer>
 
@@ -299,6 +296,8 @@
         <footer class="issue-actions">
           <button type="button" class="btn btn-small btn-primary" data-action="confirm"></button>
           <button type="button" class="btn btn-small btn-ghost" data-action="toggle"></button>
+          <button type="button" class="btn btn-small btn-ghost" data-action="edit">Edit</button>
+          <button type="button" class="btn btn-small btn-danger" data-action="delete">Delete</button>
         </footer>
       </article>
     </li>

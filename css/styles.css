@@ -938,3 +938,6 @@ input[type="range"] {
     transition: none !important;
   }
 }
+
+/* Server-backed list message */
+.form-message#list-message { margin-block: 0.5rem; }
