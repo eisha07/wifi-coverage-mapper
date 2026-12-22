@@ -1,0 +1,11 @@
+# Optional: a local MongoDB for development. Start with `docker compose up -d` from this folder,
+# then use MONGODB_URI=mongodb://127.0.0.1:27017/signalmap in server/.env.
+services:
+  mongo:
+    image: mongo:8
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+volumes:
+  mongo-data:

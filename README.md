@@ -6,11 +6,19 @@
 
 Report weak, slow or failing WiFi spots in under a minute, and see where campus coverage is worst on a live heat map.
 
-**HTML5 · CSS3 · Vanilla JavaScript · PHP · PDO + SQLite · JSON / Fetch**
+**A1:** HTML5 · CSS3 · Vanilla JS  **A2:** PHP · PDO + SQLite  **A3:** React · Express · MongoDB · JWT
 
-[Live demo](#-run-it) · [Features](#-features) · [Design note](#-design-note) · [Wireframe](#-wireframe) · [Walkthrough](#-walkthrough-script)
+[Assignment 3 (MERN)](#-assignment-3-full-stack-mern) · [Run A3](#-run-assignment-3) · [Features](#-features) · [Design note](#-design-note) · [Wireframe](#-wireframe) · [Walkthrough](#-walkthrough-script)
 
-![SignalMap desktop view](docs/screenshots/desktop.png)
+![SignalMap MERN version](mern/docs/screenshots/mern-home-desktop.png)
+
+### Project stages in this repository
+
+| Stage | Where | Run |
+|---|---|---|
+| Assignment 1: static front end | tag `assignment-1` | open `index.html` at that tag |
+| Assignment 2: PHP + SQLite | repo root (`index.html`, `api/`, `schema.sql`), tag `assignment-2` | `php -S localhost:8000 router.php` |
+| **Assignment 3: MERN** | [`mern/`](mern/), tag `assignment-3` | [see below](#-run-assignment-3) |
 
 </div>
 
@@ -23,8 +31,8 @@ Report weak, slow or failing WiFi spots in under a minute, and see where campus 
 | **Course** | CS-344 Web Engineering, SEECS, NUST |
 | **Author** | `<Your name>` · `<Registration no.>` |
 | **Assigned idea / rule** | `<idea # and extra rule from the instructor>` |
-| **Type** | Responsive single-page app + PHP JSON API (Assignment 2) |
-| **Data** | 10 student-created sample records, seeded into SQLite |
+| **Type** | A3: React SPA + Express REST API + MongoDB (A2: PHP JSON API, A1: static page) |
+| **Data** | 10 student-created sample records and 6 demo accounts, seeded into MongoDB |
 
 ### 👤 User and problem
 
@@ -239,7 +247,133 @@ Starts a temporary server and database and runs 17 checks, including: invalid in
 
 ---
 
-## 🚀 Run it
+## 🆕 Assignment 3: full-stack MERN
+
+Same problem, same records, rules and look, rebuilt as a **React** client and a documented **Express REST API** on **MongoDB**, with real accounts, two roles and a new IT triage workflow.
+
+| Desktop: issues list | IT triage on a report | Summary view | Mobile |
+|---|---|---|---|
+| ![Home](mern/docs/screenshots/mern-home-desktop.png) | ![Triage](mern/docs/screenshots/mern-detail-it-triage.png) | ![Summary](mern/docs/screenshots/mern-summary.png) | ![Mobile](mern/docs/screenshots/mern-home-mobile.png) |
+
+### Requirement checklist
+
+| Requirement | Where |
+|---|---|
+| **Responsive React UI, reusable components** | `mern/client/src/components/`: `AsyncState`, `Badge`, `SignalBars`, `Field`, `Message` (in `ui.jsx`), `IssueCard`, `CampusMap`, `StatsBar`, `Filters`, `Timeline`, `TriagePanel`, `ProtectedRoute`, `Layout`. Pages in `src/pages/`. Reuses the A1/A2 stylesheet and breakpoints (`src/styles/base.css`) plus `app.css` |
+| **Loading, empty, success, error states** | `AsyncState` (spinner, error + *Try again*, empty + action), `Message` live regions for success/error after every action, field-level errors on forms |
+| **Documented Express REST API** | [`mern/server/API.md`](mern/server/API.md): every endpoint, role, body and status code |
+| **MongoDB storage + validation** | Mongoose models (`server/src/models`) mirror the A2 `CHECK` constraints; `server/src/lib/validate.js` repeats every A1/A2 rule; 400/401/403/404/409/413/422/429/500 |
+| **Seed / demo data** | `server/src/seed.js`: the 10 sample reports plus 6 demo accounts (`npm run seed`, or automatic in demo mode) |
+| **Authentication** | Register/login with JWT (`server/src/routes/auth.js`, `middleware/auth.js`); passwords hashed with **bcrypt** (cost 12); NUST-email rule; login rate limit; same message for unknown email and wrong password |
+| **Ownership + role checks** | Owner-only edit; owner-or-IT delete; IT-only status/assign; no "Me too" on your own report; reporter identity shown only to owner and IT. Server sends `can` flags so the UI hides what you can't do, but every route enforces it again |
+| **Secrets out of GitHub** | `JWT_SECRET` / `MONGODB_URI` from `server/.env` (git-ignored); only `.env.example` is committed. Server refuses to start without a ≥ 32-char secret |
+| **Search / filter + summary view** | Server-side multi-word search, building/type/status/scope filters, 4 sorts and paging (`GET /api/reports`); filters live in the URL. **Summary page** (`/summary`): KPIs and per-building / per-type tables from one MongoDB `$facet` aggregation |
+| **New feature beyond A2** | **IT triage workflow**: new *in-progress* status, assign a technician, a resolution note is required to resolve, comment thread between reporter and IT, and a full activity **timeline** per report. Also new: per-account "Me too" (atomic), "My reports" / "Assigned to me" views, avg. time-to-fix |
+| **Tests: normal + unauthorized** | `server/test/api.test.js`: **25** API tests (auth, 401/403 on every protected route, role escalation ignored, NoSQL-injection objects, regex escaping, duplicates, double-confirm race, triage flow). `client/src/test/components.test.jsx`: **11** UI tests (role-aware buttons, protected route redirect, IT-only page blocked, async states, severity formula) |
+| **PHP → MongoDB mapping** | [`mern/docs/data-model-mapping.md`](mern/docs/data-model-mapping.md) |
+| **Stages kept in GitHub** | A1/A2 at the repo root and in tags, A3 in `mern/` (table at the top) |
+
+### Roles
+
+| | Visitor | Reporter | IT support |
+|---|:-:|:-:|:-:|
+| View map, list, summary, report details | ✅ | ✅ | ✅ |
+| File a report | — | ✅ | ✅ |
+| "Me too" on someone else's report (once) | — | ✅ | ✅ |
+| Edit own report (until resolved) | — | ✅ | ✅ |
+| Delete | — | own | any |
+| Post updates on a report | — | own | any |
+| Assign technician, change status, resolve | — | — | ✅ |
+| See reporter name/email | — | own | ✅ |
+
+New accounts are always reporters, even if a `role` is sent. IT accounts come from the seed script.
+
+### Rule changes from Assignment 2
+
+- The reporter email is no longer typed into the form; it is the signed-in account.
+- Status has a middle step, **in progress**. Assigning an open report starts it. Only IT can change status, and resolving needs a note of at least 5 characters.
+- Resolved reports are locked: no edits and no confirmations until IT reopens them.
+
+### Architecture
+
+```
+React (Vite, react-router)  ──fetch + Bearer JWT──►  Express 5 ──Mongoose──► MongoDB
+ pages / components / AuthContext                    helmet, rate limit, JSON 20 kB limit
+ useApi hook: loading · error · data                  routes: auth · reports · users
+                                                      validate.js (A1/A2 rules) · models
+```
+
+In production the Express server also serves the built client (`client/dist`), so one process and one origin serve everything.
+
+---
+
+## 🚀 Run Assignment 3
+
+Requires **Node.js 20+**. The quickest option needs no database install.
+
+### Option A: one-command demo (in-memory MongoDB, nothing to install)
+
+```bash
+cd mern/server && npm install
+cd ../client && npm install && npm run build
+cd ../server && npm run demo
+# open http://localhost:4000
+```
+
+`npm run demo` starts a real MongoDB in memory (`mongodb-memory-server`; the first run downloads it once) and seeds it. Data resets on every restart.
+
+### Option B: development with a real MongoDB
+
+```bash
+# 1. MongoDB: either `docker compose up -d` in mern/, or a free MongoDB Atlas cluster
+cd mern/server
+cp .env.example .env        # then set MONGODB_URI and JWT_SECRET (command to generate one is in the file)
+npm install
+npm run seed                # add demo data (npm run seed -- --reset to start over)
+npm run dev                 # API on http://localhost:4000
+
+# 2. In a second terminal
+cd mern/client
+npm install
+npm run dev                 # React on http://localhost:5173 (proxies /api to :4000)
+```
+
+### Demo accounts (seed data only, password `Demo1234`)
+
+| Email | Role |
+|---|---|
+| `it.kamran@seecs.edu.pk` | IT support |
+| `it.nadia@nust.edu.pk` | IT support |
+| `ayesha.k@seecs.edu.pk` | Reporter (owns "Lab 3" and "Outdoor seating") |
+| `hamza.r@seecs.edu.pk` | Reporter |
+| `sana.m@nust.edu.pk` | Reporter |
+| `bilal.a@seecs.edu.pk` | Reporter |
+
+### Tests
+
+```bash
+cd mern/server && npm test     # 25 API tests on an in-memory MongoDB
+cd mern/client && npm test     # 11 React component tests (Vitest + Testing Library)
+```
+
+Last run: **server 25 passed, 0 failed · client 11 passed, 0 failed**.
+
+### Deployment
+
+No hosting was used. The app is demonstrated locally with Option A. To deploy: create a MongoDB Atlas database, run `npm run build` in `client/`, and start `server/` with `NODE_ENV=production`, `MONGODB_URI` and `JWT_SECRET` set in the host's environment settings (e.g. Render or Railway). Express then serves both the API and the React app.
+
+### A3 walkthrough (about 4 minutes)
+
+1. **Signed out (30 s):** map, stats and list load; Edit/Delete aren't shown; *Report* redirects to sign-in.
+2. **Reporter (90 s):** sign in as `hamza.r@…`. Show a wrong password first (401 message). Type SEECS / 2 / `lab-3` to trigger the duplicate warning. File a new report, watch the severity preview, land on its page.
+3. **Role checks (40 s):** on Ayesha's "Lab 3" Hamza sees only *Me too*; click it once and the button disappears. In the terminal, `npm test` shows the 403/401 cases.
+4. **IT (60 s):** sign in as `it.kamran@…`, open Hamza's report, *Assign to me* (it moves to in progress), post an update, try to resolve without a note, then resolve with one. Show the timeline.
+5. **Summary (20 s):** `/summary`, then click a building to jump to the filtered list.
+6. **Code tour (30 s):** `reports.js` `present()` + `assertOwner` / `requireRole`, `validate.js`, the `$facet` summary, `AsyncState`.
+
+---
+
+## 🚀 Run Assignment 2 (PHP)
 
 Requires PHP 8.x with `pdo_sqlite` (built for PHP 8.5, works on 8.3+). No Composer, no build step.
 
@@ -258,7 +392,7 @@ To reset the data: `php api/seed.php --reset`.
 
 ---
 
-## 🗂 Project structure
+## 🗂 Project structure (Assignment 2)
 
 ```
 wifi-coverage-mapper/
@@ -331,3 +465,47 @@ A suggested 3–4 minute demo:
 
 ---
 
+
+---
+
+## 🗂 Assignment 3 structure
+
+```
+mern/
+├── docker-compose.yml          Optional local MongoDB
+├── docs/
+│   ├── data-model-mapping.md   PHP/SQLite → MongoDB mapping
+│   └── screenshots/
+├── server/                     Express REST API
+│   ├── API.md                  Endpoint documentation
+│   ├── .env.example            Copy to .env (git-ignored)
+│   ├── scripts/seed.js         npm run seed [-- --reset]
+│   ├── src/
+│   │   ├── index.js            Start-up (connect, seed in demo mode, listen)
+│   │   ├── app.js              Express app: helmet, JSON limit, routers, error handler, serves client/dist
+│   │   ├── config.js  db.js  seed.js
+│   │   ├── lib/                rules.js (scoring, constants) · validate.js · errors.js
+│   │   ├── middleware/auth.js  JWT, requireAuth, requireRole
+│   │   ├── models/             User.js · Report.js
+│   │   └── routes/             auth.js · reports.js · users.js
+│   └── test/api.test.js
+└── client/                     React (Vite)
+    ├── index.html  vite.config.js
+    └── src/
+        ├── main.jsx  App.jsx   Router + routes
+        ├── context/AuthContext.jsx
+        ├── lib/                api.js (fetch wrapper) · useApi.js · format.js · constants.js
+        ├── components/         reusable UI (see checklist)
+        ├── pages/              Home · ReportForm · ReportDetail · Summary · Login/Register
+        ├── styles/             base.css (from A1/A2) · app.css (A3 additions)
+        └── test/
+```
+
+---
+
+## 🤖 AI assistance and reused code
+
+- **AI assistance:** Assignment 3 was built with help from Claude Code (Anthropic), which generated code, tests and documentation that I reviewed, ran and tested. `<Add your own description of what you wrote, changed or checked yourself.>`
+- **Reused from my own earlier stages:** the stylesheet (`css/styles.css` → `mern/client/src/styles/base.css`), the scoring formula, validation rules, sample data and page copy come from Assignments 1 and 2.
+- **Libraries (npm, MIT/Apache licences):** React, React Router, Vite, Express, Mongoose, bcryptjs, jsonwebtoken, helmet, express-rate-limit, dotenv; tests use Vitest, Testing Library, jsdom, supertest and mongodb-memory-server.
+- No credentials or private data are committed. Demo account passwords exist only in the seed script for local testing.

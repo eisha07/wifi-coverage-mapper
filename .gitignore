@@ -1,1 +1,9 @@
 data/*.sqlite*
+
+# Assignment 3 (MERN)
+node_modules/
+.env
+.env.*
+!.env.example
+mern/client/dist/
+*.log
