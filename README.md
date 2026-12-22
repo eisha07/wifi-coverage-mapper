@@ -30,7 +30,6 @@ Report weak, slow or failing WiFi spots in under a minute, and see where campus 
 |---|---|
 | **Course** | CS-344 Web Engineering, SEECS, NUST |
 | **Author** | Eisha tur Raazia · 519260 |
-| **Assigned idea / rule** | `<idea # and extra rule from the instructor>` |
 | **Type** | A3: React SPA + Express REST API + MongoDB (A2: PHP JSON API, A1: static page) |
 | **Data** | 10 student-created sample records and 6 demo accounts, seeded into MongoDB |
 
@@ -505,7 +504,7 @@ mern/
 
 ## 🤖 AI assistance and reused code
 
-- **AI assistance:** Assignment 3 was built with help from Claude Code (Anthropic), which generated code, tests and documentation that I reviewed, ran and tested. `<Add your own description of what you wrote, changed or checked yourself.>`
+- **AI assistance:** Assignment 3 was built with help from Claude Code (Anthropic), which generated code, tests and documentation that I reviewed, ran and tested.
 - **Reused from my own earlier stages:** the stylesheet (`css/styles.css` → `mern/client/src/styles/base.css`), the scoring formula, validation rules, sample data and page copy come from Assignments 1 and 2.
 - **Libraries (npm, MIT/Apache licences):** React, React Router, Vite, Express, Mongoose, bcryptjs, jsonwebtoken, helmet, express-rate-limit, dotenv; tests use Vitest, Testing Library, jsdom, supertest and mongodb-memory-server.
 - No credentials or private data are committed. Demo account passwords exist only in the seed script for local testing.
