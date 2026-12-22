@@ -29,7 +29,7 @@ Report weak, slow or failing WiFi spots in under a minute, and see where campus 
 | | |
 |---|---|
 | **Course** | CS-344 Web Engineering, SEECS, NUST |
-| **Author** | `<Your name>` · `<Registration no.>` |
+| **Author** | Eisha tur Raazia · 519260 |
 | **Assigned idea / rule** | `<idea # and extra rule from the instructor>` |
 | **Type** | A3: React SPA + Express REST API + MongoDB (A2: PHP JSON API, A1: static page) |
 | **Data** | 10 student-created sample records and 6 demo accounts, seeded into MongoDB |
